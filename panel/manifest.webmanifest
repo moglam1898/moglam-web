@@ -1,0 +1,17 @@
+{
+  "name": "Mo Glam · Panel",
+  "short_name": "Mo Glam",
+  "description": "Agenda y panel de Mo Glam",
+  "id": "/panel/",
+  "start_url": "/panel/",
+  "scope": "/panel/",
+  "display": "standalone",
+  "background_color": "#0d0407",
+  "theme_color": "#0d0407",
+  "lang": "es-MX",
+  "icons": [
+    { "src": "/panel/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/panel/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/panel/icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
