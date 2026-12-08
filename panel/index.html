@@ -97,11 +97,13 @@
     <div class="muted">Escribe tu PIN para entrar</div>
     <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off">
     <button class="b fill" id="entrar" style="width:100%;padding:12px">Entrar</button>
+    <button class="b fill oculto" id="entrarFace" style="width:100%;padding:12px;margin-top:10px">Entrar con Face ID</button>
     <div class="muted" id="loginErr" style="color:var(--err);margin-top:10px"></div>
   </div>
 
   <div id="app" class="oculto">
     <div id="avisos" class="card oculto"></div>
+    <div id="faceid" class="card oculto"></div>
     <div class="tabs" id="tabs">
       <button class="tab on" data-t="citas">Citas</button>
       <button class="tab" data-t="corte">Corte</button>
@@ -147,8 +149,9 @@
   }
   function fallo(e) { aviso((e && e.message) || 'Algo salió mal'); }
 
-  try { PIN = localStorage.getItem('mg_pin') || ''; } catch (e) {}
-  if (PIN) entrar(PIN);
+  var MG_PK = ''; try { MG_PK = localStorage.getItem('mg_pk_id') || ''; } catch (e) {}
+  if (MG_PK) { try { localStorage.removeItem('mg_pin'); } catch (e) {} }
+  else { try { PIN = localStorage.getItem('mg_pin') || ''; } catch (e) {} if (PIN) entrar(PIN); }
 
   $('entrar').addEventListener('click', function () { entrar($('pin').value.trim()); });
   $('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrar($('pin').value.trim()); });
@@ -156,7 +159,7 @@
   function entrar(p) {
     PIN = p; $('loginErr').textContent = '';
     api('adminDatos').then(function (d) {
-      try { localStorage.setItem('mg_pin', PIN); } catch (e) {}
+      if (!MG_PK && PIN.indexOf('S:') !== 0) { try { localStorage.setItem('mg_pin', PIN); } catch (e) {} }
       $('login').classList.add('oculto'); $('app').classList.remove('oculto'); $('refrescar').classList.remove('oculto');
       pintar(d);
     }).catch(function (e) {
@@ -1462,6 +1465,96 @@
     .observe(app, { attributes: true, attributeFilter: ['class'] });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') marcarVisto(); });
   pasarToken();
+})();
+
+/* ── Entrar con Face ID / huella ── */
+(function () {
+  var soporta = !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create);
+  function b64u(buf) { var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function deB64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return ''; } }
+  function apiPub(fn, args) {
+    return fetch(API_MG, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn: fn, args: args || [] }), credentials: 'omit' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error(j.error || 'Algo salió mal'); return j.data; });
+  }
+  var esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var nombreBio = esIOS ? 'Face ID' : 'huella o rostro';
+
+  /* Entrada */
+  var reto = '', retoT = 0;
+  function pedirReto() { return apiPub('passkeyReto').then(function (r) { reto = r; retoT = Date.now(); return r; }); }
+  function entrarFace(silencioso) {
+    var pk = ls('mg_pk_id'); if (!pk) return;
+    if (!reto || Date.now() - retoT > 240000) { pedirReto().catch(function () {}); if (!silencioso) $('loginErr').textContent = 'Un momento… vuelve a tocar el botón.'; return; }
+    var r = reto; reto = '';
+    navigator.credentials.get({ publicKey: { challenge: deB64u(r), rpId: 'moglam.com.mx', timeout: 60000,
+      allowCredentials: [{ type: 'public-key', id: deB64u(pk) }], userVerification: 'required' } })
+      .then(function (c) {
+        $('loginErr').textContent = 'Entrando…';
+        return apiPub('passkeyEntrar', [{ id: pk, clientDataJSON: b64u(c.response.clientDataJSON),
+          authenticatorData: b64u(c.response.authenticatorData), signature: b64u(c.response.signature) }]);
+      })
+      .then(function (ses) { $('loginErr').textContent = ''; entrar(ses); })
+      .catch(function (e) {
+        pedirReto().catch(function () {});
+        if (/no está registrado/i.test((e && e.message) || '')) { ls('mg_pk_id', null); MG_PK = ''; $('entrarFace').classList.add('oculto'); }
+        if (!silencioso) $('loginErr').textContent = (e && e.name === 'NotAllowedError') ? 'Se canceló ' + nombreBio + '. Vuelve a intentarlo o usa tu PIN.' : ((e && e.message) || 'No se pudo entrar');
+      });
+  }
+  if (soporta && ls('mg_pk_id')) {
+    var b = $('entrarFace'); b.textContent = 'Entrar con ' + nombreBio; b.classList.remove('oculto');
+    b.onclick = function () { entrarFace(false); };
+    pedirReto().then(function () { entrarFace(true); }).catch(function () {});
+  }
+
+  /* Registro (después de entrar con PIN) */
+  function caja() { return document.getElementById('faceid'); }
+  function pintar() {
+    var c = caja(); if (!c) return;
+    if (!soporta || ls('mg_pk_id')) { c.classList.add('oculto'); return; }
+    var chk = PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable() : Promise.resolve(false);
+    chk.then(function (si) {
+      if (!si) { c.classList.add('oculto'); return; }
+      c.innerHTML = '<div class="row"><div><b>🔒 Entrar con ' + nombreBio + '</b><div class="muted">El panel te pedirá ' + nombreBio + ' al abrirlo y ya no guardará el PIN en este aparato.</div></div></div>' +
+                    '<div class="acts"><button class="b fill" id="faceActivar">Activar ' + nombreBio + '</button><button class="b" id="faceNo">Ahora no</button></div>';
+      c.classList.remove('oculto');
+      document.getElementById('faceActivar').onclick = activar;
+      document.getElementById('faceNo').onclick = function () { c.classList.add('oculto'); };
+    }).catch(function () { c.classList.add('oculto'); });
+  }
+  function activar() {
+    var reto = crypto.getRandomValues(new Uint8Array(32)), uid = crypto.getRandomValues(new Uint8Array(16));
+    navigator.credentials.create({ publicKey: { challenge: reto, rp: { id: 'moglam.com.mx', name: 'Mo Glam' },
+      user: { id: uid, name: 'Panel Mo Glam', displayName: 'Panel Mo Glam' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }], timeout: 60000, attestation: 'none',
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' } } })
+      .then(function (c) {
+        var r = c.response;
+        if (!r.getPublicKey || (r.getPublicKeyAlgorithm && r.getPublicKeyAlgorithm() !== -7)) throw new Error('Este aparato no es compatible.');
+        var spki = new Uint8Array(r.getPublicKey()), q = spki.slice(spki.length - 65);
+        if (q[0] !== 4) throw new Error('Este aparato no es compatible.');
+        var id = b64u(c.rawId);
+        var nombre = (esIOS ? 'iPhone' : 'Aparato') + ' · ' + new Date().toLocaleDateString('es-MX');
+        return api('adminPasskeyAlta', { id: id, x: b64u(q.slice(1, 33)), y: b64u(q.slice(33, 65)), nombre: nombre }).then(function () { return id; });
+      })
+      .then(function (id) {
+        ls('mg_pk_id', id); ls('mg_pin', null); MG_PK = id;
+        aviso('¡Listo! La próxima vez entrarás con ' + nombreBio); pintar();
+      })
+      .catch(function (e) { fallo(e && e.name === 'NotAllowedError' ? new Error('Se canceló ' + nombreBio + '.') : e); });
+  }
+  var app = document.getElementById('app');
+  new MutationObserver(function () { if (!app.classList.contains('oculto')) pintar(); })
+    .observe(app, { attributes: true, attributeFilter: ['class'] });
+
+  /* Volver a pedir Face ID si el panel estuvo cerrado más de 15 minutos */
+  var oculto = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') oculto = Date.now();
+    else if (oculto && ls('mg_pk_id') && Date.now() - oculto > 15 * 60000) location.reload();
+  });
 })();
 
 </script>
