@@ -102,6 +102,7 @@
   </div>
 
   <div id="app" class="oculto">
+    <div class="muted" id="yoBar" style="margin:-6px 0 12px"></div>
     <div id="avisos" class="card oculto"></div>
     <div id="faceid" class="card oculto"></div>
     <div class="tabs" id="tabs">
@@ -114,6 +115,7 @@
       <button class="tab" data-t="ajustes">Ajustes</button>
       <button class="tab" data-t="estadisticas">Estadísticas</button>
       <button class="tab" data-t="galeria">Galería</button>
+      <button class="tab" data-t="usuarios">Usuarios</button>
     </div>
     <section id="v-citas"></section>
     <section id="v-corte" class="oculto"></section>
@@ -124,6 +126,7 @@
     <section id="v-ajustes" class="oculto"></section>
     <section id="v-estadisticas" class="oculto"></section>
     <section id="v-galeria" class="oculto"></section>
+    <section id="v-usuarios" class="oculto"></section>
     <p class="muted" style="margin-top:24px">Las citas que te pidan en el salón o por WhatsApp agrégalas con "+ Agendar cita del salón". Para bloquear un día u horario (comida, curso, día libre) usa la pestaña "Bloqueos": ese horario desaparece solo de la página de reservas.</p>
   </div>
 </div>
@@ -194,10 +197,144 @@
     if (t === 'estadisticas') cargarEst();
     if (t === 'galeria') cargarGal();
     if (t === 'gastos') cargarGastos();
-    ['citas', 'corte', 'gastos', 'bloqueos', 'servicios', 'clientas', 'ajustes', 'estadisticas', 'galeria'].forEach(function (k) { $('v-' + k).classList.toggle('oculto', k !== t); });
+    if (t === 'usuarios') cargarUsuarios();
+    ['citas', 'corte', 'gastos', 'bloqueos', 'servicios', 'clientas', 'ajustes', 'estadisticas', 'galeria', 'usuarios'].forEach(function (k) { $('v-' + k).classList.toggle('oculto', k !== t); });
   });
 
-  function pintar(d) { D = d; pintarCitas(); pintarBloqueos(); pintarServicios(); pintarClientas(); pintarAjustes(); }
+  function pintar(d) {
+    D = d; aplicarPermisos();
+    if (puede('citas_ver')) pintarCitas();
+    if (puede('bloqueos')) pintarBloqueos();
+    if (puede('servicios')) pintarServicios();
+    if (puede('clientas')) pintarClientas();
+    if (puede('ajustes')) pintarAjustes();
+    if (puede('usuarios') && USU.datos && !$('v-usuarios').classList.contains('oculto')) cargarUsuarios();
+  }
+  /* ── Usuarios y permisos ── */
+  function puede(k) { return !!(D && D.yo && (D.yo.permisos || []).indexOf(k) >= 0); }
+  var TAB_PERM = { citas: 'citas_ver', corte: 'corte', gastos: 'finanzas', bloqueos: 'bloqueos', servicios: 'servicios', clientas: 'clientas',
+                   ajustes: 'ajustes', estadisticas: 'estadisticas', galeria: 'galeria', usuarios: 'usuarios' };
+  function aplicarPermisos() {
+    var primero = null, activoOk = false;
+    Array.prototype.forEach.call($('tabs').children, function (b) {
+      var t = b.getAttribute('data-t'), ok = puede(TAB_PERM[t]);
+      b.classList.toggle('oculto', !ok);
+      if (ok && !primero) primero = b;
+      if (ok && b.classList.contains('on')) activoOk = true;
+    });
+    if (!activoOk && primero) primero.click();
+    var y = $('yoBar'); y.textContent = '';
+    if (D && D.yo && D.yo.nombre) {
+      y.appendChild(document.createTextNode('👤 ' + D.yo.nombre + (D.yo.rol === 'Administrador' ? ' · administradora' : '') + ' · '));
+      var s = el('a', null, 'Salir'); s.href = '#'; s.style.color = 'var(--wine)';
+      s.addEventListener('click', function (e) { e.preventDefault(); salir(); });
+      y.appendChild(s);
+    }
+  }
+  function salir() {
+    try { localStorage.removeItem('mg_pin'); } catch (e) {}
+    PIN = ''; $('app').classList.add('oculto'); $('login').classList.remove('oculto'); $('refrescar').classList.add('oculto');
+    $('pin').value = '';
+  }
+  function selectEquipo(valor) {
+    var s = el('select'); var o0 = el('option', null, '— Sin asignar —'); o0.value = ''; s.appendChild(o0);
+    var l = (D && D.equipo) || [];
+    if (valor && l.indexOf(valor) < 0) l = l.concat([valor]);
+    l.forEach(function (n) { var o = el('option', null, n); o.value = n; s.appendChild(o); });
+    s.value = valor || ''; return s;
+  }
+  var USU = { datos: null, edit: null, hist: null };
+  function cargarUsuarios() {
+    var v = $('v-usuarios'); if (!USU.datos) { v.textContent = ''; v.appendChild(el('div', 'vacio', 'Cargando usuarios…')); }
+    api('adminUsuarios').then(function (r) { USU.datos = r; pintarUsuarios(); }).catch(fallo);
+  }
+  var PRESET_AGENDA = ['citas_ver', 'citas_agendar', 'citas_modificar', 'citas_estado', 'bloqueos'];
+  function pintarUsuarios() {
+    var v = $('v-usuarios'), r = USU.datos; v.textContent = '';
+    v.appendChild(el('p', 'muted', 'Cada persona entra con su propio PIN o Face ID. Los cambios de permisos se aplican al momento, aunque tenga el panel abierto.'));
+    if (USU.edit === 'nuevo') v.appendChild(formUsuario(null));
+    else { var nb = boton('+ Nuevo usuario', 'fill', function () { USU.edit = 'nuevo'; pintarUsuarios(); }); nb.style.width = '100%'; nb.style.padding = '11px'; nb.style.marginBottom = '10px'; v.appendChild(nb); }
+    r.usuarios.forEach(function (u) {
+      if (USU.edit === u.id) { v.appendChild(formUsuario(u)); return; }
+      var k = el('div', 'card'); if (!u.activo) k.style.opacity = .55;
+      var row = el('div', 'row'); var izq = el('div');
+      izq.appendChild(el('div', null, u.nombre + (u.id === r.yo ? ' (tú)' : '')));
+      var nombres = u.rol === 'Administrador' ? 'Acceso a todo' : (u.permisos.length ? u.permisos.map(function (p) {
+        var x = r.permisos.filter(function (q) { return q.k === p; })[0]; return x ? x.n : p; }).join(' · ') : 'Sin permisos');
+      izq.appendChild(el('div', 'muted', nombres));
+      izq.appendChild(el('div', 'muted', (u.comision ? 'Comisión ' + u.comision + '% · ' : '') + 'Último acceso: ' + (u.ultimo || 'nunca') +
+        (u.faceid ? ' · Face ID ✓' : '') + (u.avisos ? ' · Avisos ✓' : '')));
+      row.appendChild(izq);
+      var chip = el('span', 'chip' + (u.activo ? (u.rol === 'Administrador' ? '' : ' ok') : ' warn'), u.activo ? u.rol : 'Desactivado');
+      row.appendChild(chip); k.appendChild(row);
+      var a = el('div', 'acts');
+      a.appendChild(boton('Editar', '', function () { USU.edit = u.id; pintarUsuarios(); }));
+      if (u.id !== r.yo) a.appendChild(boton(u.activo ? 'Desactivar' : 'Activar', 'gray', function () {
+        if (u.activo && !confirmarAccion(k, '¿Desactivar a ' + u.nombre + '? Ya no podrá entrar y se borran su Face ID y avisos.')) return;
+        guardarUsuario({ id: u.id, nombre: u.nombre, rol: u.rol, permisos: u.permisos, comision: u.comision, activo: !u.activo });
+      }));
+      k.appendChild(a); v.appendChild(k);
+    });
+    var kh = el('div', 'card');
+    kh.appendChild(el('div', 'est-t', 'Historial de movimientos'));
+    if (!USU.hist) kh.appendChild(boton('Ver historial', '', function () {
+      api('adminHistorial').then(function (h) { USU.hist = h; pintarUsuarios(); }).catch(fallo);
+    }));
+    else if (!USU.hist.length) kh.appendChild(el('div', 'muted', 'Todavía no hay movimientos.'));
+    else USU.hist.slice(0, 100).forEach(function (h) {
+      var l = el('div'); l.style.borderTop = '1px solid var(--line)'; l.style.padding = '6px 0';
+      l.appendChild(el('div', null, h.usuario + ' · ' + h.accion));
+      l.appendChild(el('div', 'muted', h.fecha + (h.detalle ? ' · ' + h.detalle : '')));
+      kh.appendChild(l);
+    });
+    v.appendChild(kh);
+  }
+  function guardarUsuario(d) {
+    return api('adminGuardarUsuario', d).then(function (r) { USU.datos = r; USU.edit = null; pintarUsuarios(); aviso('Usuario guardado'); }).catch(fallo);
+  }
+  function formUsuario(u) {
+    var r = USU.datos, nuevo = !u; u = u || { nombre: '', rol: 'Personal', permisos: PRESET_AGENDA.slice(), comision: 0, activo: true };
+    var box = el('div', 'card nc');
+    box.appendChild(el('div', 'est-t', nuevo ? 'Nuevo usuario' : 'Editar · ' + u.nombre));
+    var nom = el('input'); nom.maxLength = 40; nom.value = u.nombre; nom.placeholder = 'Nombre';
+    var pin = el('input'); pin.inputMode = 'numeric'; pin.maxLength = 6; pin.autocomplete = 'off'; pin.placeholder = nuevo ? '6 números' : 'Dejar vacío para no cambiar';
+    var g = el('div', 'g2'); g.appendChild(campo('Nombre', nom)); g.appendChild(campo(nuevo ? 'PIN' : 'Nuevo PIN', pin)); box.appendChild(g);
+    var rol = el('select'); r.roles.forEach(function (x) { var o = el('option', null, x); o.value = x; rol.appendChild(o); }); rol.value = u.rol;
+    var com = el('input'); com.type = 'number'; com.min = 0; com.max = 100; com.step = 1; com.value = u.comision || 0;
+    var g2 = el('div', 'g2'); g2.style.marginTop = '10px'; g2.appendChild(campo('Rol', rol)); g2.appendChild(campo('Comisión %', com)); box.appendChild(g2);
+    if (u.id === r.yo) rol.disabled = true;
+    var perm = el('div'); perm.style.marginTop = '12px'; box.appendChild(perm);
+    var marcados = (u.permisos || []).slice();
+    function pintarPerm() {
+      perm.textContent = '';
+      if (rol.value === 'Administrador') { perm.appendChild(el('div', 'muted', 'Las administradoras tienen acceso a todo, incluida esta pestaña de Usuarios.')); return; }
+      perm.appendChild(el('div', 'lbl', 'Puede usar'));
+      var pa = el('div', 'acts'); pa.style.margin = '0 0 6px';
+      pa.appendChild(boton('Solo agenda', 'gray', function () { marcados = PRESET_AGENDA.slice(); pintarPerm(); }));
+      pa.appendChild(boton('Quitar todo', 'gray', function () { marcados = []; pintarPerm(); }));
+      perm.appendChild(pa);
+      r.permisos.forEach(function (p) {
+        var l = el('label', 'sw'); var cb = el('input'); cb.type = 'checkbox'; cb.checked = marcados.indexOf(p.k) >= 0;
+        cb.addEventListener('change', function () { marcados = marcados.filter(function (x) { return x !== p.k; }); if (cb.checked) marcados.push(p.k); });
+        l.appendChild(cb); l.appendChild(document.createTextNode(p.n)); perm.appendChild(l);
+      });
+    }
+    rol.addEventListener('change', pintarPerm); pintarPerm();
+    var acts = el('div', 'acts');
+    var gb = boton(nuevo ? 'Crear usuario' : 'Guardar cambios', 'fill', function () {
+      if (nom.value.trim().length < 2) return aviso('Escribe el nombre');
+      if ((nuevo || pin.value) && !/^\d{6}$/.test(pin.value)) return aviso('El PIN debe ser de 6 números');
+      gb.disabled = true;
+      guardarUsuario({ id: u.id, nombre: nom.value.trim(), rol: rol.value, permisos: rol.value === 'Administrador' ? [] : marcados,
+                       comision: com.value, activo: u.activo !== false, pin: pin.value || '' }).then(function () { gb.disabled = false; });
+    });
+    acts.appendChild(gb);
+    acts.appendChild(boton('Cancelar', 'gray', function () { USU.edit = null; pintarUsuarios(); }));
+    box.appendChild(acts);
+    if (!nuevo) box.appendChild(el('div', 'muted', 'Si cambias el PIN, se borran su Face ID y sus avisos y tendrá que activarlos de nuevo.'));
+    return box;
+  }
+
 
   /* ── Citas ── */
   function chipEstado(e) {
@@ -209,7 +346,7 @@
   function pintarCitas() {
     var v = $('v-citas'); v.textContent = '';
     if (CANCELADA) v.appendChild(avisoCancelacion());
-    v.appendChild(formNuevaCita());
+    if (puede('citas_agendar')) v.appendChild(formNuevaCita());
     if (!D.citas.length) { v.appendChild(el('div', 'vacio', 'No hay citas próximas registradas.')); return; }
     var dia = '';
     D.citas.forEach(function (c) {
@@ -221,16 +358,18 @@
       izq.appendChild(el('div', null, c.inicio + '–' + c.fin + ' · ' + c.nombre));
       izq.appendChild(el('div', 'muted', c.servicios + ' · ' + dinero(c.total)));
       izq.appendChild(el('div', 'muted', (c.tipo === 'Nueva' ? 'Clienta nueva · anticipo ' + dinero(c.anticipo) : 'Clienta frecuente') + (c.nota ? ' · ' + c.nota : '')));
+      var quien = [c.agendo ? 'Agendó: ' + c.agendo : '', c.atendio ? 'Atiende: ' + c.atendio : '', c.modifico ? 'Modificó: ' + c.modifico : ''].filter(String).join(' · ');
+      if (quien) izq.appendChild(el('div', 'muted', quien));
       r.appendChild(izq); r.appendChild(chipEstado(c.estado));
       k.appendChild(r);
       var a = el('div', 'acts');
       var wa = el('a', 'b', 'WhatsApp'); wa.href = 'https://wa.me/52' + c.tel; wa.target = '_blank'; wa.rel = 'noopener';
       a.appendChild(wa);
-      a.appendChild(boton('Editar', '', function () { EDIT = c.folio; pintarCitas(); }));
-      if (c.estado === 'Anticipo pendiente') a.appendChild(boton('Anticipo recibido', 'fill', function () { estado(c, 'Confirmada'); }));
-      a.appendChild(boton('Atendida', '', function () { estado(c, 'Atendida'); }));
-      a.appendChild(boton('No asistió', 'gray', function () { estado(c, 'No asistió'); }));
-      a.appendChild(boton('Cancelar', 'gray', function () {
+      if (puede('citas_modificar')) a.appendChild(boton('Editar', '', function () { EDIT = c.folio; pintarCitas(); }));
+      if (puede('citas_estado') && c.estado === 'Anticipo pendiente') a.appendChild(boton('Anticipo recibido', 'fill', function () { estado(c, 'Confirmada'); }));
+      if (puede('citas_estado')) a.appendChild(boton('Atendida', '', function () { estado(c, 'Atendida'); }));
+      if (puede('citas_estado')) a.appendChild(boton('No asistió', 'gray', function () { estado(c, 'No asistió'); }));
+      if (puede('citas_cancelar')) a.appendChild(boton('Cancelar', 'gray', function () {
         if (confirmarAccion(k, '¿Cancelar la cita de ' + c.nombre + '? Se borra de tu calendario.')) estado(c, 'Cancelada');
       }));
       k.appendChild(a);
@@ -379,6 +518,8 @@
     var tot = el('input'); tot.type = 'number'; tot.min = 0; tot.step = 10; tot.value = c.total;
     var nota = el('textarea'); nota.rows = 2; nota.maxLength = 300; nota.value = c.nota || '';
     var w3 = campo('Total $', tot); w3.style.marginTop = '12px'; box.appendChild(w3);
+    var ate = selectEquipo(c.atendio);
+    var wA = campo('Atiende', ate); wA.style.marginTop = '8px'; box.appendChild(wA);
     var w4 = campo('Nota', nota); w4.style.marginTop = '8px'; box.appendChild(w4);
     var sw = el('label', 'sw'); var fz = el('input'); fz.type = 'checkbox';
     sw.appendChild(fz); sw.appendChild(document.createTextNode('Guardar aunque se empalme con otra cita')); box.appendChild(sw);
@@ -389,7 +530,7 @@
       if (cambiaron && !ids.length) return aviso('Elige al menos un servicio');
       g.disabled = true; g.textContent = 'Guardando…';
       api('adminEditarCita', c.folio, { nombre: nom.value, tel: tel.value, fecha: fec.value, hora: hor.value.slice(0, 5),
-                                        ids: cambiaron ? ids : null, total: tot.value, nota: nota.value, forzar: fz.checked })
+                                        ids: cambiaron ? ids : null, total: tot.value, nota: nota.value, forzar: fz.checked, atendio: ate.value })
         .then(function (d) { EDIT = null; pintar(d); aviso('Cita actualizada en tu calendario'); })
         .catch(function (e) { g.disabled = false; g.textContent = 'Guardar cambios'; fallo(e); });
     });
@@ -614,6 +755,7 @@
     var tot = el('div', 'corte-total');
     var com = el('div', 'muted'); com.style.textAlign = 'right';
     var desg = el('div', 'muted'); desg.style.textAlign = 'right';
+    var comU = el('div', 'muted'); comU.style.textAlign = 'right'; comU.style.color = 'var(--wine)';
     var pct = Number(d.comisionPct) || 0;
     function sumar() {
       var t = 0, n = 0, tj = 0, tv = 0;
@@ -631,6 +773,13 @@
       desg.textContent = tv ? 'Servicios ' + dinero(ts) + ' · Productos ' + dinero(tv) : '';
       var c = Math.round(tj * pct) / 100;
       com.textContent = c ? 'Comisión terminal (' + pct + '% de ' + dinero(tj) + ' con tarjeta): −' + dinero(c) + ' · Neto: ' + dinero(Math.round((t - c) * 100) / 100) : '';
+      var pctU = {}; (d.equipo || []).forEach(function (u) { pctU[u.nombre] = Number(u.comision) || 0; });
+      var porU = {};
+      filas.forEach(function (f) {
+        if (f.estado.value !== 'Atendida' || !f.atendio || !pctU[f.atendio.value]) return;
+        porU[f.atendio.value] = (porU[f.atendio.value] || 0) + (Number(f.cobrado.value) || 0);
+      });
+      comU.textContent = Object.keys(porU).map(function (n) { return 'Comisión ' + n + ': ' + dinero(Math.round(porU[n] * pctU[n]) / 100) + ' (' + pctU[n] + '% de ' + dinero(porU[n]) + ')'; }).join(' · ');
     }
     d.citas.forEach(function (c) {
       var k = el('div', 'card');
@@ -649,9 +798,14 @@
       pag.value = c.pago || 'Efectivo';
       var g = el('div', 'g3c'); g.appendChild(campo('Estado', est)); g.appendChild(campo('Cobrado $', cob)); g.appendChild(campo('Pago', pag));
       g.style.marginTop = '8px'; k.appendChild(g);
-      function act() { var on = est.value === 'Atendida'; cob.disabled = !on; pag.disabled = !on; k.style.opacity = on ? 1 : .6; sumar(); }
-      est.addEventListener('change', act); cob.addEventListener('input', sumar); pag.addEventListener('change', sumar);
-      filas.push({ folio: c.folio, estado: est, cobrado: cob, pago: pag });
+      var ate = el('select'); var a0 = el('option', null, '— Sin asignar —'); a0.value = ''; ate.appendChild(a0);
+      (d.equipo || []).forEach(function (u) { var o = el('option', null, u.nombre + (u.comision ? ' (' + u.comision + '%)' : '')); o.value = u.nombre; ate.appendChild(o); });
+      if (c.atendio && !(d.equipo || []).some(function (u) { return u.nombre === c.atendio; })) { var ox = el('option', null, c.atendio); ox.value = c.atendio; ate.appendChild(ox); }
+      ate.value = c.atendio || '';
+      var wa2 = campo('Atendió', ate); wa2.style.marginTop = '6px'; k.appendChild(wa2);
+      function act() { var on = est.value === 'Atendida'; cob.disabled = !on; pag.disabled = !on; ate.disabled = !on; k.style.opacity = on ? 1 : .6; sumar(); }
+      est.addEventListener('change', act); cob.addEventListener('input', sumar); pag.addEventListener('change', sumar); ate.addEventListener('change', sumar);
+      filas.push({ folio: c.folio, estado: est, cobrado: cob, pago: pag, atendio: ate });
       v.appendChild(k); act();
     });
 
@@ -684,7 +838,7 @@
     kv.appendChild(av);
     v.appendChild(kv);
 
-    v.appendChild(tot); v.appendChild(desg); v.appendChild(com); sumar();
+    v.appendChild(tot); v.appendChild(desg); v.appendChild(com); v.appendChild(comU); sumar();
     var acts = el('div', 'acts');
     var b = boton('Enviar corte a mi correo', 'fill', function () {
       var sinMonto = filas.filter(function (f) { return f.estado.value === 'Atendida' && !(Number(f.cobrado.value) > 0); });
@@ -694,7 +848,7 @@
       if (!filas.length && !vs.length) return aviso('No hay citas ni ventas para el corte');
       b.disabled = true; b.textContent = 'Enviando…';
       api('adminEnviarCorte', d.fecha, filas.map(function (f) {
-        return { folio: f.folio, estado: f.estado.value, cobrado: f.cobrado.value, pago: f.pago.value };
+        return { folio: f.folio, estado: f.estado.value, cobrado: f.cobrado.value, pago: f.pago.value, atendio: f.atendio.value };
       }), vs).then(function (res) {
         b.textContent = 'Corte enviado ✓';
         aviso('Corte enviado a ' + res.enviadoA + ' · ' + dinero(res.total));
@@ -770,7 +924,7 @@
       if (t.length !== 10) return;
       var c = D.clientas.filter(function (x) { return x.tel === t; })[0];
       if (c) { if (!nom.value) nom.value = c.nombre; sug.textContent = c.frecuente ? '✓ Clienta frecuente: ' + c.nombre : 'Ya registrada: ' + c.nombre; }
-      else sug.textContent = 'Clienta nueva';
+      else if (D.clientas.length) sug.textContent = 'Clienta nueva';
     });
     var w1 = campo('WhatsApp', tel); w1.style.marginTop = '12px'; box.appendChild(w1); box.appendChild(sug);
     var w2 = campo('Nombre', nom); w2.style.marginTop = '8px'; box.appendChild(w2);
@@ -1044,10 +1198,7 @@
       Object.keys(inputs).forEach(function (c) { cambios[c] = inputs[c].value; });
       api('adminGuardarAjustes', cambios).then(function (r) { pintar(r); aviso('Ajustes guardados'); }).catch(fallo);
     }));
-    acts.appendChild(boton('Cerrar sesión', 'gray', function () {
-      try { localStorage.removeItem('mg_pin'); } catch (e) {}
-      PIN = ''; $('app').classList.add('oculto'); $('login').classList.remove('oculto');
-    }));
+    acts.appendChild(boton('Cerrar sesión', 'gray', function () { salir(); }));
     k.appendChild(acts);
     v.appendChild(k);
   }
