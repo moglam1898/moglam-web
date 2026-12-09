@@ -229,6 +229,17 @@
       var s = el('a', null, 'Salir'); s.href = '#'; s.style.color = 'var(--wine)';
       s.addEventListener('click', function (e) { e.preventDefault(); salir(); });
       y.appendChild(s);
+      var pk = ''; try { pk = localStorage.getItem('mg_pk_id') || ''; } catch (e) {}
+      if (pk) {
+        y.appendChild(document.createTextNode(' · '));
+        var f = el('a', null, 'Olvidar Face ID en este aparato'); f.href = '#'; f.style.color = 'var(--muted)';
+        f.addEventListener('click', function (e) {
+          e.preventDefault();
+          try { localStorage.removeItem('mg_pk_id'); } catch (x) {}
+          MG_PK = ''; salir(); location.reload();
+        });
+        y.appendChild(f);
+      }
     }
   }
   function salir() {
