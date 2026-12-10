@@ -123,7 +123,7 @@ footer .datos b{color:var(--ink);font-weight:500}
     <img src="/logo-oro.svg" alt="Mo' Glam" width="170" height="172">
     <div class="eyebrow">Uñas · Pies · Pestañas</div>
     <h1>Nuestros servicios</h1>
-    <p class="lead" id="lead">Montecarlo, Mérida · Todos los días de 10:00 am a 8:00 pm</p>
+    <p class="lead" id="lead">Montecarlo, Mérida · Todos los días de 11:00 am a 8:00 pm</p>
     <div class="cta" id="ctaTop"></div>
   </header>
   <div id="secciones"><div class="cargando">Cargando menú…</div></div>
@@ -226,12 +226,12 @@ footer .datos b{color:var(--ink);font-weight:500}
       c.appendChild(boton('fill', 'Agenda tu cita', reservar));
       if (!i && d.whatsapp) c.appendChild(boton('line', 'WhatsApp', 'https://wa.me/52' + d.whatsapp));
     });
-    if (d.direccion) $('lead').textContent = d.direccion + ' · Todos los días de 10:00 am a 8:00 pm';
+    if (d.direccion) $('lead').textContent = d.direccion + ' · Todos los días de 11:00 am a 8:00 pm';
     if (d.anticipo) $('politica').textContent = 'Las clientas nuevas apartan su primera cita con un anticipo de ' + dinero(d.anticipo) + ', que se descuenta del total el día de tu servicio. Para cancelar o cambiar tu cita, escríbenos por WhatsApp con anticipación. Los anticipos no son reembolsables en caso de cancelación.';
     var datos = $('datos'); datos.textContent = '';
     if (d.whatsapp) { var w = el('span'); w.appendChild(el('b', null, 'WhatsApp: ')); w.appendChild(el('span', 'tel', d.whatsapp.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3'))); datos.appendChild(w); }
     if (d.direccion) datos.appendChild(el('span', null, d.direccion));
-    datos.appendChild(el('span', null, 'Todos los días · 10:00 am a 8:00 pm'));
+    datos.appendChild(el('span', null, 'Todos los días · 11:00 am a 8:00 pm'));
 
     var cont = $('secciones'); cont.textContent = ''; cont.style.display = 'flex'; cont.style.flexDirection = 'column'; cont.style.gap = '44px';
     var porCat = {};
