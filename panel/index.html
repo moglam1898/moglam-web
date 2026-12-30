@@ -396,7 +396,7 @@
   function msgConfirmar(c) {
     var d = new Date(c.fecha + 'T12:00:00');
     return '¡Hola, ' + String(c.nombre || '').trim().split(' ')[0] + '! 💅 Te recordamos tu cita en Mo\' Glam mañana ' + DIA_L[d.getDay()] + ' ' + d.getDate() +
-      ' a las ' + hora12(c.inicio) + ' (' + c.servicios + ').\n\nEstamos en Calle 23 #239, Montecarlo.\n\n¿Nos confirmas tu asistencia? Si necesitas cambiarla, avísanos hoy, por favor. ¡Te esperamos! ✨';
+      ' a las ' + hora12(c.inicio) + ' (' + c.servicios + ').\n\nEstamos en Calle 23 #239, Montecarlo.\n\n¿Nos confirmas tu asistencia?';
   }
   function marcarRec(c, valor) {
     // se repinta un instante después para no quitar el enlace de WhatsApp mientras se abre
