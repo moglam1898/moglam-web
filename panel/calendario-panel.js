@@ -103,7 +103,7 @@
   function ir(f, v) { S.dia = f; if (v) S.vista = v; S.error = ''; repintar(); }
   function guardarVista(v) { S.vista = v; try { localStorage.setItem(CLAVE, v); } catch (e) {} }
   function vista() {
-    if (!S.vista) { var g = ''; try { g = localStorage.getItem(CLAVE) || ''; } catch (e) {} S.vista = VISTAS.some(function (x) { return x[0] === g; }) ? g : 'dia'; }
+    if (!S.vista) { var g = ''; try { g = localStorage.getItem(CLAVE) || ''; } catch (e) {} S.vista = VISTAS.some(function (x) { return x[0] === g; }) ? g : 'lista'; }
     return S.vista;
   }
   function selector() {
