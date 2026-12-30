@@ -357,6 +357,7 @@
   function pintarCitas() {
     var v = $('v-citas'); v.textContent = '';
     if (CANCELADA) v.appendChild(avisoCancelacion());
+    var conf = tarjetaConfirmar(); if (conf) v.appendChild(conf);
     if (puede('citas_agendar')) v.appendChild(formNuevaCita());
     if (!D.citas.length) { v.appendChild(el('div', 'vacio', 'No hay citas próximas registradas.')); return; }
     var dia = '';
@@ -371,6 +372,7 @@
       izq.appendChild(el('div', 'muted', (c.tipo === 'Nueva' ? 'Clienta nueva · anticipo ' + dinero(c.anticipo) : 'Clienta frecuente') + (c.nota ? ' · ' + c.nota : '')));
       var quien = [c.agendo ? 'Agendó: ' + c.agendo : '', c.atendio ? 'Atiende: ' + c.atendio : '', c.modifico ? 'Modificó: ' + c.modifico : ''].filter(String).join(' · ');
       if (quien) izq.appendChild(el('div', 'muted', quien));
+      if (c.rec === 'confirmada') izq.appendChild(el('div', 'muted', '✓ Confirmó que sí viene'));
       r.appendChild(izq); r.appendChild(chipEstado(c.estado));
       k.appendChild(r);
       var a = el('div', 'acts');
@@ -386,6 +388,52 @@
       k.appendChild(a);
       v.appendChild(k);
     });
+  }
+  /* ── Confirmar las citas de mañana por WhatsApp ── */
+  // c.rec lo manda el servidor: '' (por confirmar), 'enviado' o 'confirmada'. Si no viene, la tarjeta no se muestra.
+  var DIA_L = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  function hora12(h) { var p = String(h).split(':'), n = Number(p[0]); return (n % 12 || 12) + ':' + p[1] + (n < 12 ? ' am' : ' pm'); }
+  function msgConfirmar(c) {
+    var d = new Date(c.fecha + 'T12:00:00');
+    return '¡Hola, ' + String(c.nombre || '').trim().split(' ')[0] + '! 💅 Te recordamos tu cita en Mo\' Glam mañana ' + DIA_L[d.getDay()] + ' ' + d.getDate() +
+      ' a las ' + hora12(c.inicio) + ' (' + c.servicios + ').\n\nEstamos en Calle 23 #239, Montecarlo.\n\n¿Nos confirmas tu asistencia? Si necesitas cambiarla, avísanos hoy, por favor. ¡Te esperamos! ✨';
+  }
+  function marcarRec(c, valor) {
+    // se repinta un instante después para no quitar el enlace de WhatsApp mientras se abre
+    var antes = c.rec; c.rec = valor; setTimeout(pintarCitas, 300);
+    api('adminRecordatorio', c.folio, valor).then(pintar).catch(function (e) { c.rec = antes; pintarCitas(); fallo(e); });
+  }
+  function tarjetaConfirmar() {
+    if (!puede('citas_estado')) return null;
+    var man = fechaMas(hoyTxt(), 1);
+    var l = D.citas.filter(function (c) { return c.fecha === man && c.rec !== undefined && (c.estado === 'Confirmada' || c.estado === 'Anticipo pendiente'); });
+    if (!l.length) return null;
+    var ok = l.filter(function (c) { return c.rec === 'confirmada'; }).length;
+    var k = el('div', 'card nc');
+    k.appendChild(el('div', null, '📲 Confirmar citas de mañana'));
+    k.appendChild(el('div', 'muted', ok === l.length ? 'Todas confirmadas ✓' : ok + ' de ' + l.length + (ok === 1 ? ' confirmada' : ' confirmadas') + '. Se abre WhatsApp con el mensaje listo, solo le das enviar.'));
+    l.forEach(function (c) {
+      var b = el('div'); b.style.cssText = 'border-top:1px solid var(--line);margin-top:10px;padding-top:10px';
+      var r = el('div', 'row'), izq = el('div');
+      izq.appendChild(el('div', null, hora12(c.inicio) + ' · ' + c.nombre));
+      izq.appendChild(el('div', 'muted', c.servicios + (c.estado === 'Anticipo pendiente' ? ' · ⚠ anticipo pendiente' : '')));
+      r.appendChild(izq);
+      r.appendChild(c.rec === 'confirmada' ? el('span', 'chip ok', 'Sí viene ✓') : c.rec === 'enviado' ? el('span', 'chip', 'Mensaje enviado') :
+        !c.tel ? el('span', 'chip warn', 'Sin teléfono') : el('span', 'chip warn', 'Por confirmar'));
+      b.appendChild(r);
+      var a = el('div', 'acts');
+      if (c.rec !== 'confirmada') {
+        if (c.tel) {
+          var w = el('a', 'b' + (c.rec === 'enviado' ? '' : ' fill'), c.rec === 'enviado' ? 'Enviar otra vez' : 'Confirmar por WhatsApp');
+          w.href = 'https://wa.me/52' + c.tel + '?text=' + encodeURIComponent(msgConfirmar(c)); w.target = '_blank'; w.rel = 'noopener';
+          w.addEventListener('click', function () { if (c.rec !== 'enviado') marcarRec(c, 'enviado'); });
+          a.appendChild(w);
+        } else if (puede('citas_modificar')) a.appendChild(boton('Agregar teléfono', 'fill', function () { EDIT = c.folio; pintarCitas(); }));
+        a.appendChild(boton('Sí viene', c.rec === 'enviado' ? 'fill' : '', function () { marcarRec(c, 'confirmada'); }));
+      } else a.appendChild(boton('Deshacer', 'gray', function () { marcarRec(c, c.tel ? 'enviado' : ''); }));
+      b.appendChild(a); k.appendChild(b);
+    });
+    return k;
   }
   /* ── Estadísticas de la página ── */
   var EST = { dias: 30 };
