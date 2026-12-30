@@ -262,15 +262,31 @@
   $('entrar').addEventListener('click', function () { entrar($('pin').value.trim()); });
   $('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrar($('pin').value.trim()); });
 
+  /* Lo último que se vio se guarda en este aparato para mostrarlo al instante después del Face ID, mientras llega lo nuevo */
+  var CACHE_K = 'mg_cache_datos', PINT = 0;
+  function guardarCache(d) { if (!MG_PK) return; try { localStorage.setItem(CACHE_K, JSON.stringify({ pk: MG_PK, t: Date.now(), d: d })); } catch (e) {} }
+  function leerCache() { try { var c = JSON.parse(localStorage.getItem(CACHE_K) || 'null'); return c && c.pk === MG_PK && c.d && Date.now() - c.t < 7 * 86400000 ? c.d : null; } catch (e) { return null; } }
+  function borrarCache() { try { localStorage.removeItem(CACHE_K); } catch (e) {} }
+  function mostrarApp() { $('login').classList.add('oculto'); $('app').classList.remove('oculto'); $('refrescar').classList.remove('oculto'); }
+  function botonRefrescar(girando) { var b = $('refrescar'); b.classList.toggle('girando', !!girando); b.textContent = girando ? '↻ Actualizando…' : '↻ Actualizar'; }
+  // Lo nuevo no se pinta encima de un formulario abierto; y si mientras tanto ya llegó algo más reciente, se descarta
+  function ponerNuevo(d, n) {
+    if (PINT !== n) { botonRefrescar(false); return; }
+    if (NC.abierto || EDIT || VXCal.hojaAbierta()) { setTimeout(function () { ponerNuevo(d, n); }, 1500); return; }
+    botonRefrescar(false); pintar(d);
+  }
   function entrar(p) {
     PIN = p; $('loginErr').textContent = 'Entrando…';
+    var previo = MG_PK && PIN.indexOf('S:') === 0 ? leerCache() : null;
+    if (previo) { try { mostrarApp(); pintar(previo, true); botonRefrescar(true); } catch (e) { previo = null; } }
     api('adminDatos').then(function (d) {
       $('loginErr').textContent = '';
       if (!MG_PK && PIN.indexOf('S:') !== 0) { try { localStorage.setItem('mg_pin', PIN); } catch (e) {} }
-      $('login').classList.add('oculto'); $('app').classList.remove('oculto'); $('refrescar').classList.remove('oculto');
-      pintar(d);
+      mostrarApp(); ultimaCarga = Date.now();
+      if (previo) ponerNuevo(d, PINT); else pintar(d);
     }).catch(function (e) {
       try { localStorage.removeItem('mg_pin'); } catch (x) {}
+      if (previo) { botonRefrescar(false); borrarCache(); PIN = ''; $('app').classList.add('oculto'); $('refrescar').classList.add('oculto'); $('login').classList.remove('oculto'); }
       $('loginErr').textContent = (e && e.message) || 'No se pudo entrar';
     });
   }
@@ -306,8 +322,8 @@
     ['citas', 'corte', 'gastos', 'bloqueos', 'servicios', 'clientas', 'ajustes', 'estadisticas', 'galeria', 'usuarios'].forEach(function (k) { $('v-' + k).classList.toggle('oculto', k !== t); });
   });
 
-  function pintar(d) {
-    D = d; VXCal.datosNuevos(); aplicarPermisos();
+  function pintar(d, sinGuardar) {
+    D = d; PINT++; if (!sinGuardar) guardarCache(d); VXCal.datosNuevos(); aplicarPermisos();
     if (puede('citas_ver')) pintarCitas();
     if (puede('bloqueos')) pintarBloqueos();
     if (puede('servicios')) pintarServicios();
@@ -349,6 +365,7 @@
   }
   function salir() {
     try { localStorage.removeItem('mg_pin'); } catch (e) {}
+    borrarCache();
     PIN = ''; $('app').classList.add('oculto'); $('login').classList.remove('oculto'); $('refrescar').classList.add('oculto');
     $('pin').value = '';
   }
