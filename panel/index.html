@@ -263,8 +263,9 @@
   $('pin').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrar($('pin').value.trim()); });
 
   function entrar(p) {
-    PIN = p; $('loginErr').textContent = '';
+    PIN = p; $('loginErr').textContent = 'Entrando…';
     api('adminDatos').then(function (d) {
+      $('loginErr').textContent = '';
       if (!MG_PK && PIN.indexOf('S:') !== 0) { try { localStorage.setItem('mg_pin', PIN); } catch (e) {} }
       $('login').classList.add('oculto'); $('app').classList.remove('oculto'); $('refrescar').classList.remove('oculto');
       pintar(d);
